@@ -1,0 +1,30 @@
+Explainee population (librarian scenario)
+    novice_visitor: ideal detail=0.80, duration=0.75, share=0.45
+      staff_expert: ideal detail=0.20, duration=0.15, share=0.40
+   regular_visitor: ideal detail=0.55, duration=0.30, share=0.15
+
+Critical points of the population utility surface
+(axes: detail level, duration; classified via Hessian eigenvalues,
+ cross-checked against the closed-form 2D second-derivative test)
+     maximum at (0.7973, 0.7422)  U=0.4567  eig(H)=[-12.9, -9.25]  D=119
+     maximum at (0.2198, 0.1605)  U=0.4363  eig(H)=[-14.2, -11.6]  D=164
+      saddle at (0.5752, 0.3705)  U=0.2012  eig(H)=[-4.42, 3.75]  D=-16.6
+  -> 2 separate maxima with a saddle between them: the population is multimodal, so a single generic explanation style is a compromise and personalization must pull ahead.
+  generic style (population argmax): detail=0.797, duration=0.742 (population utility 0.4567)
+
+Monte Carlo experiment (300 episodes, 15 interactions per explainee)
+  [rating feedback]
+    mean satisfaction, generic style     : 0.4540
+    mean satisfaction, personalized final: 1.0000
+    N* (first interaction personalized > generic): 2
+    sustained ahead from interaction: 2
+    interactions to 90% of the personalization gain: 3
+  [binary feedback]
+    mean satisfaction, generic style     : 0.4540
+    mean satisfaction, personalized final: 1.0000
+    N* (first interaction personalized > generic): 2
+    sustained ahead from interaction: 2
+    interactions to 90% of the personalization gain: 3
+
+Plots: /home/amar/git/rss_ws_paper/explanation-planning-rss2024/results/population_surface.png
+       /home/amar/git/rss_ws_paper/explanation-planning-rss2024/results/personalization_curve.png

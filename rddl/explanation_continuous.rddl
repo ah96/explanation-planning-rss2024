@@ -1,0 +1,114 @@
+////////////////////////////////////////////////////////////////////////
+// Continuous extension of the explanation-planning model.
+//
+// Explanation attributes are relaxed from binary values to a continuous
+// configuration space:
+//   detail level in [0,1]  (0 = poor/concise ... 1 = rich)
+//   duration     in [0,1]  (0 = short        ... 1 = long)
+//
+// Each explainee type ?t is an ideal point (MU_DETAIL, MU_DURATION) with
+// a Gaussian satisfaction response; the reward is the belief-weighted
+// mixture over types. The Bayesian belief update from interaction
+// feedback lives OUTSIDE the planner (see explanation_model/belief.py):
+// after each interaction, BELIEF(?t) is re-written here — the paper's
+// Discussion section's "modify the non-fluents" recipe, now carrying a
+// posterior instead of hand-set constants.
+//
+// The critical points of this reward surface (maxima / saddles between
+// type modes) are what the symbolic-numeric solver classifies offline.
+////////////////////////////////////////////////////////////////////////
+
+domain explanation_continuous {
+
+    requirements = {
+        continuous,
+        reward-deterministic
+    };
+
+    types {
+        robot : object;
+        utype : object;   // explainee (user) type
+    };
+
+    pvariables {
+
+        // Ideal-point preference model per user type.
+        MU_DETAIL(utype)    : { non-fluent, real, default = 0.5 };
+        MU_DURATION(utype)  : { non-fluent, real, default = 0.5 };
+        VAR_DETAIL(utype)   : { non-fluent, real, default = 0.04 };
+        VAR_DURATION(utype) : { non-fluent, real, default = 0.04 };
+
+        // Current belief over the explainee's type (posterior). The instance
+        // must set one value per type so that they sum to 1.
+        BELIEF(utype) : { non-fluent, real, default = 0.0 };
+
+        // The explanation configuration the robot is committing to.
+        detail_level(robot) : { state-fluent, real, default = 0.5 };
+        duration_level(robot) : { state-fluent, real, default = 0.5 };
+
+        // Continuous control actions: adjust the configuration.
+        set_detail(robot)   : { action-fluent, real, default = 0.0 };
+        set_duration(robot) : { action-fluent, real, default = 0.0 };
+    };
+
+    cpfs {
+        detail_level'(?r)   = max[0.0, min[1.0, detail_level(?r) + set_detail(?r)]];
+        duration_level'(?r) = max[0.0, min[1.0, duration_level(?r) + set_duration(?r)]];
+    };
+
+    // Belief-expected satisfaction: a mixture of Gaussian bumps — the
+    // smooth 2D utility surface analyzed by the critical-point solver.
+    reward =
+        [ sum_{?r : robot, ?t : utype}
+            BELIEF(?t) * exp[ -0.5 * (
+                  pow[ detail_level(?r) - MU_DETAIL(?t), 2 ]     / VAR_DETAIL(?t)
+                + pow[ duration_level(?r) - MU_DURATION(?t), 2 ] / VAR_DURATION(?t)
+            ) ]
+        ];
+}
+
+non-fluents nf_librarian_continuous {
+    domain = explanation_continuous;
+
+    objects {
+        robot : { tiago };
+        utype : { novice_visitor, staff_expert, regular_visitor };
+    };
+
+    // Population prior (interaction 0). After each interaction the Python
+    // layer rewrites BELIEF(?t) with the Bayesian posterior for the
+    // current explainee.
+    non-fluents {
+        MU_DETAIL(novice_visitor)    = 0.80;
+        MU_DURATION(novice_visitor)  = 0.75;
+        VAR_DETAIL(novice_visitor)   = 0.035;
+        VAR_DURATION(novice_visitor) = 0.045;
+        BELIEF(novice_visitor)       = 0.45;
+
+        MU_DETAIL(staff_expert)      = 0.20;
+        MU_DURATION(staff_expert)    = 0.15;
+        VAR_DETAIL(staff_expert)     = 0.030;
+        VAR_DURATION(staff_expert)   = 0.030;
+        BELIEF(staff_expert)         = 0.40;
+
+        MU_DETAIL(regular_visitor)   = 0.55;
+        MU_DURATION(regular_visitor) = 0.30;
+        VAR_DETAIL(regular_visitor)  = 0.050;
+        VAR_DURATION(regular_visitor)= 0.040;
+        BELIEF(regular_visitor)      = 0.15;
+    };
+}
+
+instance librarian_continuous_inst {
+    domain = explanation_continuous;
+    non-fluents = nf_librarian_continuous;
+
+    init-state {
+        detail_level(tiago) = 0.5;
+        duration_level(tiago) = 0.5;
+    };
+
+    max-nondef-actions = 2;
+    horizon = 5;
+    discount = 1.0;
+}

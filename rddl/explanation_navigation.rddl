@@ -1,0 +1,172 @@
+////////////////////////////////////////////////////////////////////////
+// Probabilistic planning of explanations for robot navigation.
+//
+// Reconstruction of the discrete RDDL model from
+//   Halilovic, Krivic, Canal: "Towards Probabilistic Planning of
+//   Explanations for Robot Navigation" (arXiv:2411.05022; RSS 2024 workshop).
+// The original files were lost; this file is rebuilt from the paper's
+// Figures 1-3: the non-fluents of Fig. 1, the Bernoulli preference
+// propagation of Fig. 2, and the librarian plan of Fig. 3.
+////////////////////////////////////////////////////////////////////////
+
+domain explanation_navigation {
+
+    requirements = {
+        reward-deterministic
+    };
+
+    types {
+        robot    : object;
+        human    : object;
+        location : object;
+    };
+
+    pvariables {
+
+        // Human explanation preferences (Fig. 1): Bernoulli parameters.
+        VISUAL_EXPLANATION_PROB(human)  : { non-fluent, real, default = 0.5 };
+        TEXTUAL_EXPLANATION_PROB(human) : { non-fluent, real, default = 0.5 };
+        POOR_EXPLANATION_PROB(human)    : { non-fluent, real, default = 0.5 };
+        RICH_EXPLANATION_PROB(human)    : { non-fluent, real, default = 0.5 };
+        SHORT_EXPLANATION_PROB(human)   : { non-fluent, real, default = 0.5 };
+        LONG_EXPLANATION_PROB(human)    : { non-fluent, real, default = 0.5 };
+        LOCAL_EXPLANATION_PROB(human)   : { non-fluent, real, default = 0.5 };
+        GLOBAL_EXPLANATION_PROB(human)  : { non-fluent, real, default = 0.5 };
+
+        // Current (stochastically evolving) preference state (Fig. 2).
+        explanation_visual_wanted(human)  : { state-fluent, bool, default = false };
+        explanation_textual_wanted(human) : { state-fluent, bool, default = false };
+        explanation_poor_wanted(human)    : { state-fluent, bool, default = false };
+        explanation_rich_wanted(human)    : { state-fluent, bool, default = false };
+        explanation_short_wanted(human)   : { state-fluent, bool, default = false };
+        explanation_long_wanted(human)    : { state-fluent, bool, default = false };
+        explanation_local_wanted(human)   : { state-fluent, bool, default = false };
+        explanation_global_wanted(human)  : { state-fluent, bool, default = false };
+
+        // Scenario layout (Fig. 3): where the book and the visitor are.
+        BOOK_AT(location)         : { non-fluent, bool, default = false };
+        HUMAN_AT(human, location) : { non-fluent, bool, default = false };
+
+        // Navigation / task state.
+        robot_at(robot, location) : { state-fluent, bool, default = false };
+        book_fetched(robot)       : { state-fluent, bool, default = false };
+
+        // Attributes the robot has committed to for its explanation. Each
+        // fluent encodes one value of a binary attribute; false means the
+        // complementary value (textual / rich / short / local).
+        chosen_visual(robot, human) : { state-fluent, bool, default = false };
+        chosen_poor(robot, human)   : { state-fluent, bool, default = false };
+        chosen_long(robot, human)   : { state-fluent, bool, default = false };
+        chosen_global(robot, human) : { state-fluent, bool, default = false };
+        explained(robot, human)     : { state-fluent, bool, default = false };
+
+        // Actions (Fig. 3).
+        goto_waypoint(robot, location, location) : { action-fluent, bool, default = false };
+        fetch_book(robot)                        : { action-fluent, bool, default = false };
+        choose_visual(robot, human)              : { action-fluent, bool, default = false };
+        choose_rich(robot, human)                : { action-fluent, bool, default = false };
+        choose_poor(robot, human)                : { action-fluent, bool, default = false };
+        choose_long(robot, human)                : { action-fluent, bool, default = false };
+        choose_global(robot, human)              : { action-fluent, bool, default = false };
+        explain(robot, human)                    : { action-fluent, bool, default = false };
+    };
+
+    cpfs {
+
+        // Preference propagation through Bernoulli functions (Fig. 2):
+        // the robot probabilistically tracks changing human preferences
+        // and sometimes gets them wrong.
+        explanation_visual_wanted'(?h)  = Bernoulli( VISUAL_EXPLANATION_PROB(?h) );
+        explanation_textual_wanted'(?h) = Bernoulli( TEXTUAL_EXPLANATION_PROB(?h) );
+        explanation_poor_wanted'(?h)    = Bernoulli( POOR_EXPLANATION_PROB(?h) );
+        explanation_rich_wanted'(?h)    = Bernoulli( RICH_EXPLANATION_PROB(?h) );
+        explanation_short_wanted'(?h)   = Bernoulli( SHORT_EXPLANATION_PROB(?h) );
+        explanation_long_wanted'(?h)    = Bernoulli( LONG_EXPLANATION_PROB(?h) );
+        explanation_local_wanted'(?h)   = Bernoulli( LOCAL_EXPLANATION_PROB(?h) );
+        explanation_global_wanted'(?h)  = Bernoulli( GLOBAL_EXPLANATION_PROB(?h) );
+
+        // Navigation.
+        robot_at'(?r, ?l) =
+            if ( exists_{?l2 : location} [ goto_waypoint(?r, ?l2, ?l) ^ robot_at(?r, ?l2) ] )
+                then true
+            else if ( exists_{?l2 : location} [ goto_waypoint(?r, ?l, ?l2) ^ robot_at(?r, ?l) ] )
+                then false
+            else robot_at(?r, ?l);
+
+        book_fetched'(?r) = book_fetched(?r) | fetch_book(?r);
+
+        // Committing to explanation attributes.
+        chosen_visual'(?r, ?h) = chosen_visual(?r, ?h) | choose_visual(?r, ?h);
+        chosen_poor'(?r, ?h)   = ( chosen_poor(?r, ?h) | choose_poor(?r, ?h) ) ^ ~choose_rich(?r, ?h);
+        chosen_long'(?r, ?h)   = chosen_long(?r, ?h)   | choose_long(?r, ?h);
+        chosen_global'(?r, ?h) = chosen_global(?r, ?h) | choose_global(?r, ?h);
+        explained'(?r, ?h)     = explained(?r, ?h)     | explain(?r, ?h);
+    };
+
+    // The robot is rewarded for explaining with attributes that match the
+    // human's currently-wanted attribute values, and pays a small cost per
+    // action step.
+    reward =
+        [ sum_{?r : robot, ?h : human}
+            ( explain(?r, ?h) * (
+                  ( if (chosen_visual(?r, ?h) == explanation_visual_wanted(?h)) then 1.0 else 0.0 )
+                + ( if (chosen_poor(?r, ?h)   == explanation_poor_wanted(?h))   then 1.0 else 0.0 )
+                + ( if (chosen_long(?r, ?h)   == explanation_long_wanted(?h))   then 1.0 else 0.0 )
+                + ( if (chosen_global(?r, ?h) == explanation_global_wanted(?h)) then 1.0 else 0.0 )
+            ) )
+        ]
+        - 0.1 * [ sum_{?r : robot, ?l1 : location, ?l2 : location} goto_waypoint(?r, ?l1, ?l2) ]
+        - 0.1 * [ sum_{?r : robot} fetch_book(?r) ];
+
+    state-action-constraints {
+        // Move only from the current location.
+        forall_{?r : robot, ?l1 : location, ?l2 : location}
+            [ goto_waypoint(?r, ?l1, ?l2) => robot_at(?r, ?l1) ];
+        // Fetch the book only where it is, and only once.
+        forall_{?r : robot}
+            [ fetch_book(?r) => ( ~book_fetched(?r) ^ exists_{?l : location} [ BOOK_AT(?l) ^ robot_at(?r, ?l) ] ) ];
+        // Explain only once, at the visitor's location, with the book in hand.
+        forall_{?r : robot, ?h : human}
+            [ explain(?r, ?h) => ( ~explained(?r, ?h) ^ book_fetched(?r)
+                                   ^ exists_{?l : location} [ HUMAN_AT(?h, ?l) ^ robot_at(?r, ?l) ] ) ];
+    };
+}
+
+non-fluents nf_librarian {
+    domain = explanation_navigation;
+
+    objects {
+        robot    : { tiago };
+        human    : { human_1 };
+        location : { start_location, book_location, visitor_location };
+    };
+
+    // Human preferences as probabilities (Fig. 1); complementary values
+    // sum to 1.0 so each preference is a valid distribution.
+    non-fluents {
+        BOOK_AT(book_location);
+        HUMAN_AT(human_1, visitor_location);
+
+        VISUAL_EXPLANATION_PROB(human_1)  = 0.4;
+        TEXTUAL_EXPLANATION_PROB(human_1) = 0.6;
+        POOR_EXPLANATION_PROB(human_1)    = 0.7;
+        RICH_EXPLANATION_PROB(human_1)    = 0.3;
+        SHORT_EXPLANATION_PROB(human_1)   = 0.2;
+        LONG_EXPLANATION_PROB(human_1)    = 0.8;
+        LOCAL_EXPLANATION_PROB(human_1)   = 0.1;
+        GLOBAL_EXPLANATION_PROB(human_1)  = 0.9;
+    };
+}
+
+instance librarian_inst {
+    domain = explanation_navigation;
+    non-fluents = nf_librarian;
+
+    init-state {
+        robot_at(tiago, start_location);
+    };
+
+    max-nondef-actions = 1;
+    horizon = 12;
+    discount = 1.0;
+}
