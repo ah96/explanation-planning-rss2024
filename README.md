@@ -3,18 +3,27 @@
 Companion code (archival, not under active development) for *Towards Probabilistic Planning of Explanations for Robot
 Navigation* (Halilovic, Krivic, Canal — RSS 2024 workshop; arXiv:2411.05022).
 
-Two things live here:
+Three things live here:
 
-1. **`rddl/explanation_navigation.rddl`** — a reconstruction of the paper's
-   discrete RDDL model (the original files were lost) from Figures 1–3:
-   Bernoulli preference variables, their propagation cpfs, and the
+1. **`rddl/original/`**: the discrete RDDL model of the paper, unchanged.
+   `domain.rddl` and `instance.rddl` are the files that Figures 1 and 2
+   quote. The domain is named `ijcai2024` in both. `esterel_plan.dot` is a
+   plan that ROSPlan recorded for this model, with PROST as the planner
+   (`[PROST -s 1 -se [IPPC2014]]`). Its first eight actions are those of
+   Figure 3, and the ninth differs.
+
+2. **`rddl/explanation_navigation.rddl`**: a reconstruction of this model
+   from Figures 1–3, written before the original files were found. It has
+   the Bernoulli preference variables, their propagation cpfs, and the
    robot-librarian scenario, plus the task preconditions (fetch the book
    where it is, explain once at the visitor's location with the book in
    hand) that make the Figure 3 plan the one a planner has to produce.
+   It differs from the original in the reward, in the horizon (12 in place
+   of 15) and in the number of actions (8 in place of 11).
    Parses with [rddlsim](https://github.com/ssanner/rddlsim)
    (`./run rddl.parser.parser <file>` from the rddlsim directory).
 
-2. **The continuous extension** — the framework needed to make a 2D/3D
+3. **The continuous extension** — the framework needed to make a 2D/3D
    critical-point solver applicable, and to answer the question *"after how
    many interactions does personalization beat one generic explanation
    style?"*:
